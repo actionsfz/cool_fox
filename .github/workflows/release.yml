@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Build Windows x64 release
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up MSVC C++ build tools
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release executable
+        run: cargo build --release --locked -p victory
+
+      - name: Package release
+        id: package
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME
+          } else {
+            "manual-$env:GITHUB_RUN_NUMBER"
+          }
+
+          $archive = "VIctory-windows-x64-$version.zip"
+          $stage = Join-Path $env:RUNNER_TEMP "victory-release"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          Copy-Item "target/release/victory.exe" $stage
+          Copy-Item "Play-VIctory.cmd" $stage
+          Copy-Item "README.md" $stage
+          Copy-Item "LICENSE" $stage
+          Copy-Item "victory.example.toml" $stage
+
+          Compress-Archive `
+            -Path (Join-Path $stage "*") `
+            -DestinationPath $archive `
+            -Force
+
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VIctory-windows-x64
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.archive }}
+          generate_release_notes: true
