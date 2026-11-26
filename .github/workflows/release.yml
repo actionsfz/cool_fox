@@ -54,7 +54,8 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP "victory-release"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-          Copy-Item "target/release/victory.exe" $stage
+          Copy-Item "target/release/victory.exe" `
+            (Join-Path $stage "victory-3d-rtx-pareto-residency.exe")
           Copy-Item "Play-VIctory.cmd" $stage
           Copy-Item "README.md" $stage
           Copy-Item "LICENSE" $stage
